@@ -49,4 +49,39 @@
 
   <!-- Override Windows App SDK's target to allow PublishSingleFile with native libraries outside -->
   <Target Name="WindowsAppSDKSingleFileVerifyConfiguration" />
+
+  <!-- Strip unused Windows App SDK InProcessServer DLL entries (Widgets) from SxS manifest before mt.exe embeds it, and exclude unused native payloads -->
+  <ItemGroup>
+    <MicrosoftWindowsAppSDKFilesExcluded Include="**\Microsoft.Windows.Widgets.dll;**\PushNotificationsLongRunningTask.ProxyStub.dll" />
+  </ItemGroup>
+
+  <UsingTask TaskName="RemoveUnusedInProcessServers" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <AppxManifestPath ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Xml" />
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+        var doc = new XmlDocument();
+        doc.Load(AppxManifestPath);
+        var nsmgr = new XmlNamespaceManager(doc.NameTable);
+        nsmgr.AddNamespace("m", "http://schemas.microsoft.com/appx/manifest/foundation/windows10");
+        var nodes = doc.SelectNodes("//m:Extension[m:InProcessServer/m:Path='Microsoft.Windows.Widgets.dll']", nsmgr);
+        if (nodes != null && nodes.Count > 0)
+        {
+            foreach (XmlNode node in nodes)
+            {
+                node.ParentNode?.RemoveChild(node);
+            }
+            doc.Save(AppxManifestPath);
+        }
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="PruneUnusedWinAppSdkFromAppxManifest" AfterTargets="GetExtractMicrosoftWindowsAppSDKMsixFilesInputs;ExtractMicrosoftWindowsAppSDKMsixFiles" BeforeTargets="CreateWinRTRegistration" Condition="'$(WindowsAppSDKSelfContained)'=='true'">
+    <RemoveUnusedInProcessServers Condition="Exists('$(WindowsAppSDKAppxManifest)')" AppxManifestPath="$(WindowsAppSDKAppxManifest)" />
+  </Target>
 </Project>
